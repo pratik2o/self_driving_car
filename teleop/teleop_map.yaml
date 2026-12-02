@@ -1,0 +1,73 @@
+# ==============================================================================
+# RadioMaster Pocket / EdgeTX UDP Teleoperation Mapping Configuration
+# ==============================================================================
+# NOTE: These channel indexes are an educated DEFAULT GUESS for EdgeTX USB HID.
+# You MUST verify your actual axis/button numbers first by running:
+#   python3 radio_sender.py --print
+# and toggling sticks/switches to see which indexes respond!
+# ==============================================================================
+
+# Primary Analog Driving Axes
+# ---------------------------
+# Default guess:
+#   steer_axis:    Left stick horizontal (EdgeTX Channel 1 / 4)
+#   throttle_axis: Right stick vertical   (EdgeTX Channel 2 / 3)
+steer_axis: 0
+throttle_axis: 2
+
+# Invert controls if pushing forward goes backward, or steering is flipped.
+# EdgeTX sticks usually read -1.0 when pushed UP, so invert_throttle is true.
+invert_throttle: false
+invert_steer: false
+
+# Stick Deadband (values within ±deadband are treated as exact 0.0)
+deadband: 0.05
+
+# 3-Position Switch Thresholds for Discretization (Low: < -0.33, Mid: -0.33..0.33, High: > 0.33)
+axis_min: -1.0
+axis_max: 1.0
+switch_threshold_low: -0.33
+switch_threshold_high: 0.33
+
+# Arm Switch (2-Position switch, e.g. SA on RadioMaster Pocket)
+# Can be configured as "axis" or "button".
+# If "axis": value > 0.0 is ARMED (ON), <= 0.0 is DISARMED (OFF).
+# If "button": button value 1 is ARMED (ON), 0 is DISARMED (OFF).
+arm_switch:
+  type: "axis"
+  index: 4
+  invert: false
+
+# Mode Switch (3-Position switch, e.g. SB on RadioMaster Pocket)
+# Positions:
+#   Low (POS0)  : "MANUAL" (Drive via /cmd_vel Twist)
+#   Mid (POS1)  : "AUTO"   (Autonomous lane tracking via /pico/pid/config + /pico/steering_error)
+#   High (POS2) : "ESTOP"  (Hardware emergency stop via /pico/estop)
+mode_switch:
+  type: "axis"
+  index: 5
+  positions:
+    pos0: "MANUAL"
+    pos1: "AUTO"
+    pos2: "ESTOP"
+
+# Speed Limit Switch (3-Position switch, e.g. SC on RadioMaster Pocket)
+# Positions:
+#   Low (POS0)  : "LOW"  (max_linear_low, e.g. 25% speed ceiling)
+#   Mid (POS1)  : "MED"  (max_linear_med, e.g. 50% speed ceiling)
+#   High (POS2) : "HIGH" (100% speed ceiling)
+speed_switch:
+  type: "axis"
+  index: 6
+  positions:
+    pos0: "LOW"
+    pos1: "MED"
+    pos2: "HIGH"
+
+# Dedicated Instant E-Stop (Optional momentary button or switch, e.g. SE switch or button)
+# Set enabled: false if mode_switch POS2 is your only E-Stop.
+estop_switch:
+  enabled: true
+  type: "button"
+  index: 0
+

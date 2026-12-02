@@ -1,0 +1,52 @@
+{
+    "source_image_width": 640,
+    "source_image_height": 480,
+    "source_points_px": [
+        [
+            180.0,
+            120.0
+        ],
+        [
+            460.0,
+            120.0
+        ],
+        [
+            460.0,
+            340.0
+        ],
+        [
+            180.0,
+            340.0
+        ]
+    ],
+    "destination_width_px": 300,
+    "destination_height_px": 450,
+    "homography": [
+        [
+            1.067857142857143,
+            -3.9481165878392676e-17,
+            -192.21428571428572
+        ],
+        [
+            0.0,
+            2.040909090909091,
+            -244.90909090909093
+        ],
+        [
+            4.2373732399063614e-19,
+            8.046262974246399e-20,
+            1.0
+        ]
+    ],
+    "point_order": [
+        "top_left",
+        "top_right",
+        "bottom_right",
+        "bottom_left"
+    ],
+    "physical_scale": {
+        "meters_per_pixel_x": 0.0013333333333333335,
+        "meters_per_pixel_y": 0.0013333333333333333
+    },
+    "status": "metric-calibrated"
+}
