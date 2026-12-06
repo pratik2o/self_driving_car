@@ -1,0 +1,16 @@
+==============================================================================
+IMU CAMERA COMPENSATION A/B/C BENCHMARK (video_only)
+==============================================================================
+Platform : Windows 11 (AMD64) | Python 3.15.2 | OpenCV 5.1.0 | NumPy 2.5.5
+Video    : recordings\drive_20261107_133924.mp4
+IPM Cal  : C:\Users\lalit\OneDrive\Desktop\Aryan\Project\IIB\self_driving_car\calibration\ipm_calibration.json
+IMU Cal  : N/A (not provided)
+------------------------------------------------------------------------------
+raw                | FPS=  38.7 | mean=25.84ms | p95=73.72ms | CPU=104.6% | RSS=82.9 MB | valid=204/218 | BEV_MAD=20.14 | border=0.0%
+vidgear_kalman     | FPS=  24.3 | mean=41.10ms | p95=103.55ms | CPU=140.4% | RSS=116.4 MB | valid=201/218 | BEV_MAD=20.30 | border=0.0%
+imu_single_step    | STATUS=skipped_missing_synchronized_imu_and_intrinsics
+------------------------------------------------------------------------------
+Summary CSV : outputs\imu_compensation_benchmark\real_drive_133924\benchmark_summary.csv
+Per-Frame   : outputs\imu_compensation_benchmark\real_drive_133924\per_frame_comparison.csv
+Samples Dir : outputs\imu_compensation_benchmark\real_drive_133924\samples
+==============================================================================

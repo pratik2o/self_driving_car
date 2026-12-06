@@ -1,0 +1,4 @@
+condition,status,frames_processed,valid_lanes,init_time_ms,avg_fps,mean_ms,p50_ms,p95_ms,max_ms,cpu_util_pct,rss_peak_mb,py_peak_kb,mean_bev_interframe_mad,mean_black_border_pct,imu_applied_count,imu_clamped_count,lat_rmse_cm_vs_clean,lat_max_cm_vs_clean,head_rmse_deg_vs_clean,steer_rmse_vs_clean
+raw,ok,218,204,0.001,38.71,25.835,18.100,73.723,133.272,104.59,82.95,7837.06,20.1407,0.031,0,0,,,,
+vidgear_kalman,ok,218,201,1757.790,24.33,41.101,30.146,103.548,131.615,140.38,116.38,19605.25,20.2971,0.034,0,0,,,,
+imu_single_step,skipped_missing_synchronized_imu_and_intrinsics,,,,,,,,,,,,,,,,,,,

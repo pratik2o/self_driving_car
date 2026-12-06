@@ -29,6 +29,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from frame_stabilizer import FrameStabilizer, StabilizationError, validate_bgr_frame
 from lane_detection import process_frame
 
 
@@ -48,6 +49,10 @@ class LaneNode(Node):
         self.declare_parameter("estop_on_lost", True)
         self.declare_parameter("set_imu_off", True)
         self.declare_parameter("publish_debug", False)
+        self.declare_parameter("stabilization_enabled", False)
+        self.declare_parameter("stabilization_mode", "kalman")
+        self.declare_parameter("stabilization_process_noise", 0.004)
+        self.declare_parameter("stabilization_measurement_noise", 0.25)
 
         # Declare 7 Vision Algorithm Parameters
         self.declare_parameter("canny_low", 50)
@@ -68,6 +73,18 @@ class LaneNode(Node):
         self.estop_on_lost = self.get_parameter("estop_on_lost").get_parameter_value().bool_value
         self.set_imu_off = self.get_parameter("set_imu_off").get_parameter_value().bool_value
         self.publish_debug = self.get_parameter("publish_debug").get_parameter_value().bool_value
+        self.stabilization_enabled = (
+            self.get_parameter("stabilization_enabled").get_parameter_value().bool_value
+        )
+        self.stabilization_mode = (
+            self.get_parameter("stabilization_mode").get_parameter_value().string_value
+        )
+        self.stabilization_process_noise = (
+            self.get_parameter("stabilization_process_noise").get_parameter_value().double_value
+        )
+        self.stabilization_measurement_noise = (
+            self.get_parameter("stabilization_measurement_noise").get_parameter_value().double_value
+        )
 
         self.vision_args = SimpleNamespace(
             canny_low=self.get_parameter("canny_low").get_parameter_value().integer_value,
@@ -92,6 +109,19 @@ class LaneNode(Node):
         self.smoothed_error = None
         self.last_valid_time = time.time()
         self.estop_triggered = False
+        self.stabilizer = None
+
+        # Initialize optional frame stabilizer (pass-through when disabled)
+        try:
+            self.stabilizer = FrameStabilizer(
+                enabled=self.stabilization_enabled,
+                mode=self.stabilization_mode,
+                process_noise=self.stabilization_process_noise,
+                measurement_noise=self.stabilization_measurement_noise,
+            )
+        except Exception as e:
+            self.get_logger().error(f"Failed to initialize frame stabilizer: {e}")
+            raise
 
         # Open Camera via V4L2 with minimal buffering
         self.get_logger().info(f"Opening camera index {self.camera_index} (/dev/video{self.camera_index}) via V4L2...")
@@ -140,9 +170,17 @@ class LaneNode(Node):
             self._handle_invalid_lane()
             return
 
-        # Ensure frame matches target dimensions
-        if frame.shape[1] != self.width or frame.shape[0] != self.height:
-            frame = cv2.resize(frame, (self.width, self.height))
+        # Validate frame format before resize & stabilization
+        try:
+            validate_bgr_frame(frame)
+            if frame.shape[1] != self.width or frame.shape[0] != self.height:
+                frame = cv2.resize(frame, (self.width, self.height))
+            frame = self.stabilizer.stabilize(frame)
+        except (StabilizationError, ValueError) as e:
+            self.get_logger().error(f"Frame validation/stabilization failed: {e}")
+            self.smoothed_error = None
+            self._handle_invalid_lane()
+            return
 
         # Refresh vision parameters
         self.vision_args.canny_low = self.get_parameter("canny_low").get_parameter_value().integer_value
@@ -207,10 +245,13 @@ class LaneNode(Node):
                 )
 
     def destroy_node(self):
-        """Release camera hardware resource on shutdown."""
+        """Release camera hardware resource and stabilizer on shutdown."""
         if self.cap and self.cap.isOpened():
             self.get_logger().info("Releasing camera device...")
             self.cap.release()
+        if getattr(self, "stabilizer", None) is not None:
+            self.stabilizer.clean()
+            self.stabilizer = None
         super().destroy_node()
 
 
@@ -218,17 +259,23 @@ from rclpy.executors import ExternalShutdownException
 
 def main(args=None):
     rclpy.init(args=args)
-    node = LaneNode()
+    node = None
+    exit_code = 0
     try:
+        node = LaneNode()
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
-    except Exception:
-        pass
+    except Exception as e:
+        exit_code = 1
+        print(f"[lane_node] Fatal error: {e}", file=sys.stderr)
     finally:
-        node.destroy_node()
+        if node is not None:
+            node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+    if exit_code != 0:
+        raise SystemExit(exit_code)
 
 
 if __name__ == "__main__":

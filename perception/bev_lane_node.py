@@ -21,6 +21,7 @@ import json
 import math
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -31,7 +32,7 @@ import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import Image, Imu
 from std_msgs.msg import Bool, Float32, String
 
 # Ensure perception directory is in sys.path
@@ -43,6 +44,13 @@ from bev_lane import (
     _pixel_to_vehicle_full,
     calibrate_thresholds,
     detect_lanes,
+)
+from frame_stabilizer import FrameStabilizer, StabilizationError, validate_bgr_frame
+from imu_camera_compensation import (
+    CalibrationError,
+    IMUCameraCompensator,
+    IMUDataError,
+    load_camera_imu_calibration,
 )
 from ipm_headless import IPMTransformer
 from pure_pursuit import compute_steering_command
@@ -102,6 +110,18 @@ class BEVLaneNode(Node):
         self.declare_parameter("lock_camera_exposure", True)
         self.declare_parameter("verify_imu", True)
         self.declare_parameter("imu_verify_timeout", 4.0)
+        self.declare_parameter("stabilization_enabled", False)
+        self.declare_parameter("stabilization_mode", "kalman")
+        self.declare_parameter("stabilization_process_noise", 0.004)
+        self.declare_parameter("stabilization_measurement_noise", 0.25)
+        self.declare_parameter("imu_camera_compensation_enabled", False)
+        self.declare_parameter("imu_camera_calibration_file", "")
+        self.declare_parameter("imu_topic", "/imu/data_raw")
+        self.declare_parameter("imu_expected_hz", 20.0)
+        self.declare_parameter("imu_highpass_cutoff_hz", 2.0)
+        self.declare_parameter("imu_compensate_yaw", False)
+        self.declare_parameter("imu_max_correction_rad", 0.15)
+        self.declare_parameter("imu_max_staleness_s", 0.075)
 
         # Retrieve Parameter Values
         self.camera_index = self.get_parameter("camera_index").get_parameter_value().integer_value
@@ -132,6 +152,40 @@ class BEVLaneNode(Node):
         self.lock_camera_exp = self.get_parameter("lock_camera_exposure").get_parameter_value().bool_value
         self.verify_imu = self.get_parameter("verify_imu").get_parameter_value().bool_value
         self.imu_verify_timeout = self.get_parameter("imu_verify_timeout").get_parameter_value().double_value
+        self.stabilization_enabled = (
+            self.get_parameter("stabilization_enabled").get_parameter_value().bool_value
+        )
+        self.stabilization_mode = (
+            self.get_parameter("stabilization_mode").get_parameter_value().string_value
+        )
+        self.stabilization_process_noise = (
+            self.get_parameter("stabilization_process_noise").get_parameter_value().double_value
+        )
+        self.stabilization_measurement_noise = (
+            self.get_parameter("stabilization_measurement_noise").get_parameter_value().double_value
+        )
+        self.imu_comp_enabled = (
+            self.get_parameter("imu_camera_compensation_enabled").get_parameter_value().bool_value
+        )
+        imu_cal_rel = (
+            self.get_parameter("imu_camera_calibration_file").get_parameter_value().string_value
+        )
+        self.imu_topic = self.get_parameter("imu_topic").get_parameter_value().string_value
+        self.imu_expected_hz = (
+            self.get_parameter("imu_expected_hz").get_parameter_value().double_value
+        )
+        self.imu_highpass_cutoff_hz = (
+            self.get_parameter("imu_highpass_cutoff_hz").get_parameter_value().double_value
+        )
+        self.imu_compensate_yaw = (
+            self.get_parameter("imu_compensate_yaw").get_parameter_value().bool_value
+        )
+        self.imu_max_correction_rad = (
+            self.get_parameter("imu_max_correction_rad").get_parameter_value().double_value
+        )
+        self.imu_max_staleness_s = (
+            self.get_parameter("imu_max_staleness_s").get_parameter_value().double_value
+        )
 
         # Resolve paths
         workspace_root = SCRIPT_DIR.parent
@@ -185,6 +239,10 @@ class BEVLaneNode(Node):
         # State & Cleanup Variables (initialized early for safe error exits)
         self.timer = None
         self.cap = None
+        self.stabilizer = None
+        self.imu_compensator = IMUCameraCompensator(enabled=False)
+        self._imu_lock = threading.Lock()
+        self.sub_imu = None
         self.csv_file = None
         self.csv_writer = None
         self.imu_mode_confirmed = False
@@ -198,6 +256,76 @@ class BEVLaneNode(Node):
         self.estop_triggered = False
         self.frame_index = 0
         self.thresh_cfg = None
+
+        # Initialize optional frame stabilizer (pass-through when disabled)
+        try:
+            self.stabilizer = FrameStabilizer(
+                enabled=self.stabilization_enabled,
+                mode=self.stabilization_mode,
+                process_noise=self.stabilization_process_noise,
+                measurement_noise=self.stabilization_measurement_noise,
+            )
+            if self.stabilization_enabled:
+                self.get_logger().info(
+                    f"Frame stabilization enabled: mode={self.stabilizer.mode}, "
+                    f"Q={self.stabilizer.process_noise}, R={self.stabilizer.measurement_noise}"
+                )
+            else:
+                self.get_logger().info("Frame stabilization disabled (pass-through).")
+        except Exception as e:
+            self.get_logger().error(f"Failed to initialize frame stabilizer: {e}")
+            self._trigger_estop(f"Frame stabilizer initialization failed: {e}", fatal=False)
+            raise
+
+        # Initialize optional IMU camera vibration compensator (calibration-gated)
+        if self.imu_comp_enabled:
+            try:
+                if not imu_cal_rel:
+                    raise CalibrationError(
+                        "imu_camera_compensation_enabled=true requires 'imu_camera_calibration_file' "
+                        "containing calibrated camera_matrix K and R_camera_imu."
+                    )
+                imu_cal_path = (
+                    Path(imu_cal_rel)
+                    if Path(imu_cal_rel).is_absolute()
+                    else workspace_root / imu_cal_rel
+                )
+                imu_cal = load_camera_imu_calibration(imu_cal_path)
+                if (imu_cal["image_width"], imu_cal["image_height"]) != (self.width, self.height):
+                    raise CalibrationError(
+                        f"Camera-IMU calibration resolution {imu_cal['image_width']}x{imu_cal['image_height']} "
+                        f"!= node resolution {self.width}x{self.height}."
+                    )
+                self.imu_compensator = IMUCameraCompensator(
+                    enabled=True,
+                    camera_matrix=imu_cal["camera_matrix"],
+                    dist_coeffs=imu_cal["dist_coeffs"],
+                    R_camera_imu=imu_cal["R_camera_imu"],
+                    expected_imu_hz=self.imu_expected_hz,
+                    highpass_cutoff_hz=self.imu_highpass_cutoff_hz,
+                    gyro_bias_rad_s=imu_cal["gyro_bias_rad_s"],
+                    compensate_yaw=self.imu_compensate_yaw,
+                    yaw_axis_imu=imu_cal.get("yaw_axis_imu"),
+                    max_correction_rad=self.imu_max_correction_rad,
+                    max_staleness_s=self.imu_max_staleness_s,
+                )
+                self.sub_imu = self.create_subscription(
+                    Imu, self.imu_topic, self._imu_callback, 50
+                )
+                self.get_logger().info(
+                    f"IMU camera compensation enabled on {self.imu_topic}: "
+                    f"expected_hz={self.imu_expected_hz}, cutoff_hz={self.imu_highpass_cutoff_hz}, "
+                    f"compensate_yaw={self.imu_compensate_yaw}"
+                )
+            except Exception as e:
+                self.get_logger().error(f"Failed to initialize IMU camera compensation: {e}")
+                if self.stabilizer is not None:
+                    self.stabilizer.clean()
+                    self.stabilizer = None
+                self._trigger_estop(f"IMU compensation init failed: {e}", fatal=False)
+                raise
+        else:
+            self.get_logger().info("IMU camera compensation disabled (pass-through).")
 
         # Lock camera controls via v4l2-ctl if using live camera
         if not self.video_path and self.lock_camera_exp:
@@ -222,6 +350,9 @@ class BEVLaneNode(Node):
 
         if not self.cap or not self.cap.isOpened():
             self.get_logger().error("Failed to open camera/video capture device!")
+            if self.stabilizer is not None:
+                self.stabilizer.clean()
+                self.stabilizer = None
             self._trigger_estop("Camera capture device failed to open", fatal=True)
 
         # Initialize CSV logging
@@ -303,6 +434,29 @@ class BEVLaneNode(Node):
         except Exception:
             pass
 
+    def _imu_callback(self, msg: Imu):
+        """Ingest /imu/data_raw samples into bounded non-blocking compensator buffer."""
+        if not self.imu_compensator.enabled:
+            return
+        ts = float(msg.header.stamp.sec) + float(msg.header.stamp.nanosec) * 1e-9
+        if ts <= 0.0:
+            ts = float(self.get_clock().now().nanoseconds) * 1e-9
+        gyro = (
+            float(msg.angular_velocity.x),
+            float(msg.angular_velocity.y),
+            float(msg.angular_velocity.z),
+        )
+        accel = (
+            float(msg.linear_acceleration.x),
+            float(msg.linear_acceleration.y),
+            float(msg.linear_acceleration.z),
+        )
+        try:
+            with self._imu_lock:
+                self.imu_compensator.push_imu(ts, gyro, accel)
+        except IMUDataError as e:
+            self.get_logger().warn(f"Rejected invalid IMU sample: {e}")
+
     def _status_callback(self, msg: String):
         """Check raw status lines for pid_config acknowledgment."""
         if not self.verify_imu:
@@ -367,6 +521,7 @@ class BEVLaneNode(Node):
             # 3. Read camera frame
             ret, frame = self.cap.read()
             now_read = time.time()
+            frame_ros_time_s = float(self.get_clock().now().nanoseconds) * 1e-9
 
             # Check for stale camera frame (time elapsed since last successfully received frame > 200 ms)
             if self.last_camera_frame_time is not None:
@@ -382,16 +537,70 @@ class BEVLaneNode(Node):
                     self._trigger_estop("Camera returned no frames for >10 ticks")
                 return
 
-            # Successfully captured new frame
+            # Validate captured frame format before accepting timestamp
+            try:
+                validate_bgr_frame(frame)
+            except ValueError as e:
+                self.get_logger().error(f"Invalid captured frame: {e}")
+                self.consecutive_lost_frames += 1
+                if self.consecutive_lost_frames > 10:
+                    self._trigger_estop(f"Invalid camera frames for >10 ticks: {e}")
+                return
+
+            # Successfully captured new valid frame
             self.last_camera_frame_time = now_read
             self.frame_index += 1
 
-            # Ensure correct resolution
+            # Ensure correct resolution before stabilization & IPM
             if (frame.shape[1], frame.shape[0]) != (self.width, self.height):
                 frame = cv2.resize(frame, (self.width, self.height))
 
-            # 4. Warp to BEV
-            bev = self.ipm.transform(frame)
+            # Optional stabilization + output resolution check
+            try:
+                frame = self.stabilizer.stabilize(frame)
+                if (frame.shape[1], frame.shape[0]) != (self.width, self.height):
+                    raise StabilizationError(
+                        f"Stabilized resolution {(frame.shape[1], frame.shape[0])} "
+                        f"!= expected {(self.width, self.height)}"
+                    )
+            except (StabilizationError, ValueError) as e:
+                self.get_logger().error(f"Frame stabilization failed: {e}")
+                self.consecutive_lost_frames += 1
+                if self.consecutive_lost_frames > 10:
+                    self._trigger_estop(f"Frame stabilization failed for >10 ticks: {e}")
+                self._record_csv(now, self.frame_index, 0.0, 0.0, 0.0, 0.0, 0.0, False)
+                return
+
+            # 4. Warp to BEV (with optional single-step IMU homography composition)
+            if self.imu_compensator.enabled:
+                with self._imu_lock:
+                    imu_est = self.imu_compensator.estimate_for_frame(frame_ros_time_s)
+                if not imu_est.applied:
+                    self.get_logger().warn(
+                        f"IMU compensation unavailable ({imu_est.reason}); skipping frame for safety."
+                    )
+                    self.consecutive_lost_frames += 1
+                    if self.consecutive_lost_frames > 10:
+                        self._trigger_estop(
+                            f"IMU compensation unavailable for >10 ticks ({imu_est.reason})"
+                        )
+                    self._record_csv(now, self.frame_index, 0.0, 0.0, 0.0, 0.0, 0.0, False)
+                    return
+                src_for_ipm = frame
+                if self.imu_compensator.dist_coeffs is not None and self.imu_compensator.K is not None:
+                    src_for_ipm = cv2.undistort(
+                        frame, self.imu_compensator.K, self.imu_compensator.dist_coeffs
+                    )
+                H_eff = self.imu_compensator.get_effective_ipm_homography(self.ipm.H, imu_est)
+                bev = cv2.warpPerspective(
+                    src_for_ipm,
+                    H_eff,
+                    (self.canvas_w, self.canvas_h),
+                    flags=cv2.INTER_LINEAR,
+                    borderMode=cv2.BORDER_CONSTANT,
+                )
+            else:
+                bev = self.ipm.transform(frame)
             bev_gray = cv2.cvtColor(bev, cv2.COLOR_BGR2GRAY) if bev.ndim == 3 else bev
 
             # 5. Threshold estimation / update
@@ -572,6 +781,11 @@ class BEVLaneNode(Node):
             self.timer = None
         if self.cap and self.cap.isOpened():
             self.cap.release()
+        if getattr(self, "stabilizer", None) is not None:
+            self.stabilizer.clean()
+            self.stabilizer = None
+        if getattr(self, "imu_compensator", None) is not None:
+            self.imu_compensator.reset()
         if self.csv_file and not self.csv_file.closed:
             try:
                 self.csv_file.flush()
@@ -584,16 +798,20 @@ class BEVLaneNode(Node):
 def main(args=None):
     rclpy.init(args=args)
     node = None
+    exit_code = 0
     try:
         node = BEVLaneNode()
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     except Exception as e:
+        exit_code = 1
         if rclpy.ok():
             try:
                 if node is not None:
                     node.get_logger().error(f"Fatal exception: {e}")
+                else:
+                    print(f"[bev_lane_node] Fatal startup error: {e}", file=sys.stderr)
             except Exception:
                 pass
     finally:
@@ -601,6 +819,8 @@ def main(args=None):
             node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+    if exit_code != 0:
+        raise SystemExit(exit_code)
 
 
 if __name__ == "__main__":

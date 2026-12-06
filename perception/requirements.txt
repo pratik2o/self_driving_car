@@ -1,3 +1,12 @@
+# Standalone Python (pip) environments:
 opencv-python-headless
 numpy
+vidgear==0.3.8
 
+# NOTE for Raspberry Pi 5 (Ubuntu 24.04 + ROS 2 Jazzy):
+# Do NOT install opencv-python-headless via pip over system ROS 2 packages;
+# newer opencv-python-headless wheels require numpy>=2, which conflicts with
+# Ubuntu 24.04 python3-numpy (1.26.4) and ROS 2 Jazzy binaries.
+# Instead, install system OpenCV/NumPy via apt and install only VidGear:
+#   sudo apt install -y python3-opencv python3-numpy v4l-utils
+#   pip install --break-system-packages vidgear==0.3.8

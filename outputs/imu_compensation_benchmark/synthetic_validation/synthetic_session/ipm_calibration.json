@@ -1,0 +1,28 @@
+{
+  "version": "synthetic_validation_v1",
+  "source_image_width": 640,
+  "source_image_height": 480,
+  "destination_width_px": 300,
+  "destination_height_px": 450,
+  "homography": [
+    [
+      -4.507965015555716,
+      -4.9989362527147305,
+      1592.0488069834178
+    ],
+    [
+      -2.9887073161058127e-15,
+      -24.727289365427165,
+      3267.741700705697
+    ],
+    [
+      -2.6686739992838983e-18,
+      -0.0334376997203953,
+      1.0
+    ]
+  ],
+  "physical_scale": {
+    "meters_per_pixel_x": 0.002,
+    "meters_per_pixel_y": 0.002
+  }
+}

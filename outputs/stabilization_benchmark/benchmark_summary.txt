@@ -1,0 +1,24 @@
+========================================================================
+VIDGEAR KALMAN STABILIZATION A/B BENCHMARK SUMMARY
+========================================================================
+Platform          : Windows 11 (AMD64)
+Python            : 3.15.2 | OpenCV: 5.1.0 | NumPy: 2.5.5
+Video             : recordings\drive_20261107_133924.mp4 (218 frames, 640x480)
+Kalman Config     : Q=0.004, R=0.25
+------------------------------------------------------------------------
+stabilize_only_orig      | init=  0.55 ms | FPS=35050.5 | mean=  0.03 ms | p50=  0.03 ms | p95=  0.05 ms | max=  0.09 ms | CPU=  0.0% | peak_RSS=70.0 MB | dropped=0
+stabilize_only_kalman    | init=528.95 ms | FPS=  124.7 | mean=  8.02 ms | p50=  8.08 ms | p95=  9.36 ms | max= 10.88 ms | CPU=419.3% | peak_RSS=109.6 MB | dropped=0
+full_orig                | init=  0.02 ms | FPS=   45.1 | mean= 22.15 ms | p50= 16.05 ms | p95= 62.71 ms | max=100.44 ms | CPU=103.9% | peak_RSS=79.9 MB | dropped=0
+full_kalman              | init=557.99 ms | FPS=   28.3 | mean= 35.33 ms | p50= 28.72 ms | p95= 86.50 ms | max=111.16 ms | CPU=156.2% | peak_RSS=115.9 MB | dropped=0
+------------------------------------------------------------------------
+Cam MAD (stab)    : Original=18.902 | Kalman=19.021
+BEV MAD (full)    : Original=20.141 | Kalman=20.297
+BEV Valid Lanes   : Original=204/218 | Kalman=201/218
+BEV Offset Delta  : mean=2.07 cm | max=79.23 cm
+BEV Heading Delta : mean=3.48 deg | max=105.08 deg
+Pure Pursuit Delta: mean=0.0472 | max=0.1741
+Summary CSV       : outputs\stabilization_benchmark\benchmark_summary.csv
+Per-frame CSV     : outputs\stabilization_benchmark\benchmark_per_frame.csv
+Summary TXT       : outputs\stabilization_benchmark\benchmark_summary.txt
+Sample frames dir : outputs\stabilization_benchmark\samples
+========================================================================

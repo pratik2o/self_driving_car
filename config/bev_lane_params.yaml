@@ -24,3 +24,15 @@
     min_confidence: 0.3
     csv_log_path: "outputs/bev_lane_run.csv"
     publish_debug: false
+    stabilization_enabled: false
+    stabilization_mode: "kalman"
+    stabilization_process_noise: 0.004
+    stabilization_measurement_noise: 0.25
+    imu_camera_compensation_enabled: false
+    imu_camera_calibration_file: ""
+    imu_topic: "/imu/data_raw"
+    imu_expected_hz: 20.0
+    imu_highpass_cutoff_hz: 2.0
+    imu_compensate_yaw: false
+    imu_max_correction_rad: 0.15
+    imu_max_staleness_s: 0.075

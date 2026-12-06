@@ -129,7 +129,19 @@ robo/perception/
 ├── test_video.py              # Headless offline validator running process_frame on test.mp4
 ├── sample/
 │   └── test.mp4               # Benchmark recorded lane tracking video (590 frames, 4.8 MB)
-└── snapshot.jpg               # Sample live capture image from camera test (640x480)
+├── bev_lane_node.py           # Active ROS 2 Metric BEV + Pure Pursuit node
+├── bev_lane.py                # BEV lane detection and polynomial fitting
+├── pure_pursuit.py            # Pure Pursuit steering controller
+├── frame_stabilizer.py              # Optional VidGear Kalman frame stabilization wrapper
+├── test_frame_stabilizer.py         # Unit tests for frame_stabilizer.py
+├── benchmark_stabilization.py       # Reproducible offline A/B stabilization benchmark
+├── VIDGEAR_STABILIZATION.md         # VidGear Kalman stabilization guide, benchmarks & deployment
+├── imu_camera_compensation.py       # Calibration-gated SO(3) IMU rotational vibration compensator
+├── record_camera_imu.py             # Synchronized camera/IMU recorder & FFT timing analyzer
+├── benchmark_imu_compensation.py    # Offline A/B/C benchmark (Raw vs VidGear vs IMU)
+├── test_imu_camera_compensation.py  # Unit tests for IMU camera compensation & recorder
+├── IMU_CAMERA_COMPENSATION.md       # IMU audit, calibration workflow, benchmarks & deployment
+└── snapshot.jpg                     # Sample live capture image from camera test (640x480)
 ```
 
 ---
@@ -158,9 +170,14 @@ sudo apt install -y python3-opencv python3-numpy v4l-utils
 ```
 
 ### 5.2 Python Virtual / Pip Environment
+> [!IMPORTANT]
+> On Ubuntu 24.04 / ROS 2 Jazzy, **do not** run `pip install -r perception/requirements.txt --break-system-packages` over the system ROS 2 packages: `opencv-python-headless` wheels pull `numpy>=2`, which conflicts with `python3-numpy` (`1.26.4`) and ROS 2 Jazzy compiled extensions.
+
+For Raspberry Pi 5 with system ROS 2 Jazzy packages already installed via Section 5.1:
 ```bash
-pip install -r /home/pi/robo/perception/requirements.txt --break-system-packages
+pip install --break-system-packages vidgear==0.3.8
 ```
+*(In isolated virtual environments without system OpenCV, `pip install -r /home/pi/robo/perception/requirements.txt` installs all standalone dependencies.)*
 
 ### 5.3 Camera Device Permissions
 Ensure the non-root user `pi` belongs to the `video` group and has read/write permissions to video devices:
@@ -354,7 +371,12 @@ The regression test suite validates that the transformation engine enforces dime
 ```bash
 cd /home/pi/robo
 python3 perception/test_ipm.py
+python3 -m pytest perception/test_imu_camera_compensation.py perception/test_frame_stabilizer.py perception/test_bev_lane.py perception/test_pure_pursuit.py -v
 ```
+
+For VidGear Kalman stabilization architecture, offline A/B benchmark results, IPM calibration findings, and Raspberry Pi 5 deployment instructions, see [`perception/VIDGEAR_STABILIZATION.md`](VIDGEAR_STABILIZATION.md).
+
+For IMU-assisted rotational vibration compensation, synchronized data collection/FFT analysis, calibration requirements, and offline A/B/C validation results, see [`perception/IMU_CAMERA_COMPENSATION.md`](IMU_CAMERA_COMPENSATION.md).
 
 ### 11.2 Verified Test Coverage
 1. `test_valid_transformation_dimensions`: Validates that a $640 \times 480$ frame is warped to exactly $800 \times 600 \times 3$.

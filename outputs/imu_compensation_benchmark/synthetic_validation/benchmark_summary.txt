@@ -1,0 +1,17 @@
+==============================================================================
+IMU CAMERA COMPENSATION A/B/C BENCHMARK (synthetic_validation)
+==============================================================================
+Platform : Windows 11 (AMD64) | Python 3.15.2 | OpenCV 5.1.0 | NumPy 2.5.5
+Video    : outputs\imu_compensation_benchmark\synthetic_validation\synthetic_session\video.mp4
+IPM Cal  : outputs\imu_compensation_benchmark\synthetic_validation\synthetic_session\ipm_calibration.json
+IMU Cal  : outputs\imu_compensation_benchmark\synthetic_validation\synthetic_session\imu_calibration.json
+------------------------------------------------------------------------------
+clean_ref          | FPS=  52.1 | mean=19.18ms | p95=30.75ms | CPU=110.4% | RSS=77.6 MB | valid=200/200 | BEV_MAD=4.47 | border=0.0%
+raw                | FPS=  51.7 | mean=19.34ms | p95=30.18ms | CPU= 99.0% | RSS=78.4 MB | valid=200/200 | BEV_MAD=30.46 | border=0.0% | lat_RMSE=1.03cm (max=2.00cm) | head_RMSE=0.17deg
+vidgear_kalman     | FPS=  27.3 | mean=36.57ms | p95=52.77ms | CPU=158.3% | RSS=115.6 MB | valid=200/200 | BEV_MAD=11.45 | border=0.0% | lat_RMSE=1.26cm (max=3.71cm) | head_RMSE=1.44deg
+imu_single_step    | FPS=  46.3 | mean=21.58ms | p95=32.04ms | CPU=120.9% | RSS=79.3 MB | valid=200/200 | BEV_MAD=7.84 | border=0.0% | lat_RMSE=0.21cm (max=0.44cm) | head_RMSE=0.21deg
+------------------------------------------------------------------------------
+Summary CSV : outputs\imu_compensation_benchmark\synthetic_validation\benchmark_summary.csv
+Per-Frame   : outputs\imu_compensation_benchmark\synthetic_validation\per_frame_comparison.csv
+Samples Dir : outputs\imu_compensation_benchmark\synthetic_validation\samples
+==============================================================================
